@@ -201,6 +201,28 @@ class AIService:
         
         return cleaned_text
     
+    @staticmethod
+    def _extract_json(text: str) -> Union[Dict, List]:
+        """
+        从可能包含前后缀文本的字符串中提取第一个有效的 JSON 对象或数组。
+        用于处理模型返回的脏数据（如解释文字 + JSON + 解释文字）。
+        """
+        # 先做一次粗略清洗：移除常见的 markdown 代码块标记
+        cleaned = text.strip()
+        for prefix in ("```json", "```"):
+            cleaned = cleaned.removeprefix(prefix)
+        cleaned = cleaned.removesuffix("```").strip()
+
+        # 遍历寻找第一个 { 或 [ 并尝试解析
+        for i, ch in enumerate(cleaned):
+            if ch in "{[":
+                try:
+                    return json.loads(cleaned[i:])
+                except json.JSONDecodeError:
+                    continue
+        # 如果都没成功，回退到直接解析，让外部捕获并触发 retry
+        return json.loads(cleaned)
+
     @retry(
         stop=stop_after_attempt(3),
         retry=retry_if_exception_type((json.JSONDecodeError, ValueError)),
@@ -224,13 +246,10 @@ class AIService:
         actual_budget = self._get_text_thinking_budget()
         response_text = self.text_provider.generate_text(prompt, thinking_budget=actual_budget)
         
-        # 清理响应文本：移除markdown代码块标记和多余空白
-        cleaned_text = response_text.strip().strip("```json").strip("```").strip()
-        
         try:
-            return json.loads(cleaned_text)
+            return self._extract_json(response_text)
         except json.JSONDecodeError as e:
-            logger.warning(f"JSON解析失败，将重新生成。原始文本: {cleaned_text[:200]}... 错误: {str(e)}")
+            logger.warning(f"JSON解析失败，将重新生成。原始文本: {response_text[:200]}... 错误: {str(e)}")
             raise
     
     @retry(
@@ -272,13 +291,10 @@ class AIService:
         else:
             raise ValueError("caption_provider 不支持图片输入")
         
-        # 清理响应文本：移除markdown代码块标记和多余空白
-        cleaned_text = response_text.strip().removeprefix("```json").removeprefix("```").removesuffix("```").strip()
-        
         try:
-            return json.loads(cleaned_text)
+            return self._extract_json(response_text)
         except json.JSONDecodeError as e:
-            logger.warning(f"JSON解析失败（带图片），将重新生成。原始文本: {cleaned_text[:200]}... 错误: {str(e)}")
+            logger.warning(f"JSON解析失败（带图片），将重新生成。原始文本: {response_text[:200]}... 错误: {str(e)}")
             raise
     
     @staticmethod

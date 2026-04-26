@@ -323,7 +323,12 @@ class CaptionModelTextAttributeExtractor(TextAttributeExtractor):
             return result if isinstance(result, dict) else {}
         
         except ValueError as e:
-            raise RuntimeError(f"当前图片样式提取模型不支持图片输入: {e}") from e
+            # 只有真正的"不支持图片输入"才转换错误消息，
+            # json.JSONDecodeError 也是 ValueError 的子类，不能误捕
+            msg = str(e)
+            if '不支持图片输入' in msg or 'support image input' in msg.lower():
+                raise RuntimeError(f"当前图片样式提取模型不支持图片输入: {e}") from e
+            raise
         
         except Exception as e:
             raise RuntimeError(f"调用视觉模型提取文本样式失败: {e}") from e

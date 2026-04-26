@@ -164,17 +164,15 @@ def _calculate_image_dimensions(
     return w, h, f"{w}{sep}{h}"
 
 
-def _patch_doubao_remove_guidance_scale(client):
+def _patch_doubao_seedream5(client):
     """
-    Monkey-patch the underlying images.generate() call to strip 'guidance_scale'.
+    Monkey-patch the underlying images.generate() call for Seedream 5.0 models.
 
-    Seedream 5.0 models (e.g. doubao-seedream-5-0-260128) do not support the
-    'guidance_scale' parameter. The upstream lazyllm library hardcodes it as a
-    named argument (default 2.5) in DoubaoText2Image._forward, then passes it
-    directly into api_params dict for _client.images.generate(**api_params).
-    Since it's a named parameter (not in **kwargs), we cannot strip it by
-    patching _forward. Instead, we patch _client.images.generate to intercept
-    and remove 'guidance_scale' right before the actual API call.
+    Two fixes applied:
+    1. Strip 'guidance_scale' — Seedream 5.0 does not support it. The upstream
+       lazyllm library hardcodes it as a named argument in DoubaoText2Image._forward.
+    2. Inject 'watermark': False — disable the default "AI生成" watermark on
+       generated images (official Volcengine API supports this parameter).
     """
     images_resource = client._client.images
 
@@ -185,16 +183,15 @@ def _patch_doubao_remove_guidance_scale(client):
     original_generate = images_resource.generate
 
     def patched_generate(*args, **kwargs):
-        # Conditionally remove guidance_scale only for seedream-5 models.
-        # This is safer if the underlying client is shared across different model versions.
         model_name = kwargs.get('model', '')
         if 'seedream-5' in model_name:
             kwargs.pop('guidance_scale', None)
+            kwargs['watermark'] = False
         return original_generate(*args, **kwargs)
 
     patched_generate.__is_patched_for_seedream5__ = True
     images_resource.generate = patched_generate
-    logger.info('[LazyLLM] Patched _client.images.generate to conditionally remove guidance_scale for Seedream 5.0+')
+    logger.info('[LazyLLM] Patched _client.images.generate for Seedream 5.0+ (remove guidance_scale + watermark=False)')
 
 
 class LazyLLMImageProvider(ImageProvider):
@@ -224,9 +221,9 @@ class LazyLLMImageProvider(ImageProvider):
             type='image_editing',
         )
 
-        # Patch: remove 'guidance_scale' for Seedream 5.0+ models that don't support it
+        # Patch: Seedream 5.0+ fixes (remove guidance_scale + disable watermark)
         if source == 'doubao' and 'seedream-5' in model:
-            _patch_doubao_remove_guidance_scale(self.client)
+            _patch_doubao_seedream5(self.client)
 
     def generate_image(self, prompt: str = None,
                        ref_images: Optional[List[Image.Image]] = None,

@@ -1058,7 +1058,7 @@ class ExportService:
             for future in as_completed(global_futures):
                 task_type, page_idx = global_futures[future]
                 try:
-                    _, page_results, page_error = future.result()
+                    _, page_results, page_error = future.result(timeout=60)
                     global_results.update(page_results)
                     expected_element_ids = {
                         element['element_id'] for element in page_text_elements[page_idx]['elements']
@@ -1076,6 +1076,17 @@ class ExportService:
                         if fail_fast:
                             raise ExportService._build_style_extraction_error(reason, page_idx=page_idx)
                         failed_extractions.extend((element_id, reason) for element_id in missing_element_ids)
+                except TimeoutError:
+                    logger.warning(f"全局识别页面 {page_idx + 1} 超时（60秒）")
+                    expected_element_ids = [
+                        element['element_id'] for element in page_text_elements[page_idx]['elements']
+                    ]
+                    if fail_fast:
+                        raise ExportService._build_style_extraction_error("请求超时", page_idx=page_idx)
+                    failed_extractions.extend(
+                        (element_id, "全局识别请求超时（60秒）")
+                        for element_id in expected_element_ids
+                    )
                 except Exception as e:
                     logger.error(f"全局识别任务失败: {e}")
                     if fail_fast:
@@ -1094,11 +1105,16 @@ class ExportService:
             for future in as_completed(local_futures):
                 task_type, element_id = local_futures[future]
                 try:
-                    elem_id, style, error = future.result()
+                    elem_id, style, error = future.result(timeout=60)
                     if style is not None:
                         local_results[elem_id] = style
                     if error:
                         failed_extractions.append((elem_id, error))
+                except TimeoutError:
+                    logger.warning(f"单个识别超时 [{element_id}]")
+                    if fail_fast:
+                        raise ExportService._build_style_extraction_error("请求超时", element_id=element_id)
+                    failed_extractions.append((element_id, "单个识别请求超时（60秒）"))
                 except Exception as e:
                     logger.error(f"单个识别任务失败: {e}")
                     if fail_fast:

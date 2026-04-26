@@ -74,6 +74,7 @@ class TestSeedream5GuidanceScalePatch:
         assert len(mock_lazyllm['calls']) == 1
         call_kwargs = mock_lazyllm['calls'][0]
         assert 'guidance_scale' not in call_kwargs
+        assert call_kwargs.get('watermark') is False
         assert call_kwargs['model'] == 'doubao-seedream-5-0-260128'
         assert call_kwargs['prompt'] == 'test prompt'
         assert call_kwargs['size'] == '1920x1080'
@@ -141,15 +142,16 @@ class TestSeedream5GuidanceScalePatch:
 
         images_resource = provider.client._client.images
 
-        # Test 1: Call with seedream-5 model - should remove guidance_scale
+        # Test 1: Call with seedream-5 model - should remove guidance_scale and set watermark=False
         mock_lazyllm['calls'].clear()
         images_resource.generate(
             model='doubao-seedream-5-0-260128',
             guidance_scale=2.5
         )
         assert 'guidance_scale' not in mock_lazyllm['calls'][0]
+        assert mock_lazyllm['calls'][0].get('watermark') is False
 
-        # Test 2: Call with seedream-4 model - should preserve guidance_scale
+        # Test 2: Call with seedream-4 model - should preserve guidance_scale and NOT set watermark
         mock_lazyllm['calls'].clear()
         images_resource.generate(
             model='doubao-seedream-4-0-250828',
@@ -157,3 +159,4 @@ class TestSeedream5GuidanceScalePatch:
         )
         assert 'guidance_scale' in mock_lazyllm['calls'][0]
         assert mock_lazyllm['calls'][0]['guidance_scale'] == 2.5
+        assert 'watermark' not in mock_lazyllm['calls'][0]
